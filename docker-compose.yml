@@ -1,0 +1,62 @@
+services:
+  ml-service:
+    build:
+      context: ./ml_service
+    container_name: mlsd-ml-service
+    restart: unless-stopped
+    environment:
+      SERVICE_NAME: mlsd-ml-service
+    ports:
+      - "8080:8080"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: mlsd-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - ml-service
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: mlsd-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/ml-service-overview.json
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+  locust:
+    image: locustio/locust:2.32.4
+    container_name: mlsd-locust
+    restart: unless-stopped
+    command: -f /mnt/locust/locustfile.py --host http://ml-service:8080 --web-host 0.0.0.0 --autostart --users 20 --spawn-rate 4
+    volumes:
+      - ./locust:/mnt/locust:ro
+    ports:
+      - "8089:8089"
+    depends_on:
+      - ml-service
+
+volumes:
+  grafana-data:
+  prometheus-data:
